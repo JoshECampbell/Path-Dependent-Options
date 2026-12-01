@@ -4,7 +4,7 @@
 
 Stochastic Models term project
 
-[Read the full paper (LaTeX)](docs/arithmetic-asian-put-paper.tex) · [BibTeX bibliography](docs/references.bib)
+[Read the full paper (PDF)](docs/arithmetic-asian-put-paper.pdf) · [LaTeX source](docs/arithmetic-asian-put-paper.tex) · [BibTeX bibliography](docs/references.bib)
 
 ## Abstract
 
