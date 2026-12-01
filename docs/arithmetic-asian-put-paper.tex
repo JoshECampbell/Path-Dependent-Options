@@ -1,0 +1,983 @@
+% Build from this directory with: latexmk -pdf arithmetic-asian-put-paper.tex
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,longtable,array,calc}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+\urlstyle{same}
+\setcounter{secnumdepth}{3}
+\setlength{\emergencystretch}{2em}
+
+\title{Monte Carlo Pricing of an Arithmetic Asian Put}
+\author{Joshua Campbell}
+\date{2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report covers Monte Carlo pricing of an arithmetic Asian put under the Black-Scholes
+model. Across most parameter settings tested, the arithmetic Asian put has a lower estimated
+price and Monte Carlo standard error than its European counterpart. The Monte Carlo method
+samples asset prices directly at the observation dates, which avoids Euler discretization
+error. Applying the same method to the geometric Asian put yields a confidence interval that
+contains its analytical price. Finite-difference and pathwise estimators have comparable
+precision for delta and vega, while likelihood-ratio estimators have the highest variance
+across all Greeks tested. At the baseline parameters, using the geometric Asian put payoff as a
+control variate reduces the estimated variance of the arithmetic put price estimator by a
+factor of about 1,061.
+\end{abstract}
+
+\section*{Introduction}\label{introduction}
+\addcontentsline{toc}{section}{Introduction }
+
+A path-dependent option is a financial derivative whose payoff depends on the historical
+trajectory of an underlying asset. These options present a difficult challenge to price as the
+standard closed-form Black-Scholes model is not universally applicable. Therefore,
+simulation-based methods are often used to determine the price of these options and
+characterize their behaviour. This report explores Monte Carlo methods for approximating the
+price and behaviour of a path-dependent option and evaluates methods to improve the precision
+of the price estimate.
+
+Section 1 prices an arithmetic Asian put with Monte Carlo simulation and examines parameter
+sensitivity and discretization error across Euler schemes. Section 2 derives a closed-form
+price for the geometric Asian put and compares it with the simulated price. Section 3 compares
+the bias and variance of three estimators for delta, vega, and gamma. Section 4 uses the
+geometric put as a control variate, compares computational efficiency with standard Monte
+Carlo, and examines how volatility affects variance reduction.
+
+\section{Monte Carlo Pricing of an Arithmetic Asian
+Put}\label{section-1-monte-carlo-pricing-of-an-arithmetic-asian-put}
+
+\subsection{Model and Simulation}\label{model-and-simulation}
+
+The Asian option is a path-dependent financial derivative whose payoff depends on the average
+price of an underlying asset over a specified maturity period. Mathematically, the following
+expression defines the payoff of an arithmetic Asian put:
+\(\left( K\  - {\overline{S}}_{T} \right)_{+}\), where \(K\) represents the strike price, and
+\(\overline{S}\) denotes the arithmetic average of \(m\) underlying asset prices at evenly
+space observations.
+
+\[\overline{S} = \frac{1}{m}\sum_{i = 1}^{m}S_{t_{i}},\quad\quad t_{i} = \frac{iT}{m}\quad\text{for~}i = 1,\ldots,m.\]
+
+Under the Black-Scholes model with a continuous dividend yield \((q)\), the underlying asset
+follows a geometric Brownian motion under the equivalent martingale measure \((\mathbb{Q}\)):
+
+\[dS_{t} = (r - q)S_{t}\ dt + \sigma S_{t}\ dW_{t}^{\mathbb{Q}}\]
+
+where \((r)\) denotes the continuously compounded risk-free interest rate, and (\(\sigma\))
+represents the annualized asset volatility. Under an equivalent martingale measure, the price
+of the Asian put at time-zero is equivalent to the expected discounted payoff at maturity:
+
+\[P_{0} = e^{- rT}\mathbb{E}^{\mathbb{Q}}\left\lbrack \left( K - \overline{S} \right)^{+} \right\rbrack\]
+
+As discussed in \citep{kemna-vorst-1990}, there is no analytical
+solution for an arithmetic average-value option under Black-Scholes. Therefore, Monte Carlo
+simulation is required for numerical estimation of the risk-neutral price. Monte Carlo
+numerical methods leverage the strong law of large numbers (SLLN) which states the sample mean
+of independent and identically distributed (IID) random variables converges almost surely to
+the expected value as the number of samples grows, provided the random variables are
+integrable. This implies that we can estimate the initial price of the Asian option through
+simulating many price evolutions and averaging the payoffs. This is valid as the discounted
+payoffs are IID and integrable.
+
+\[{\widehat{P}}_{0} = \frac{e^{- rT}}{N}\sum_{j = 1}^{N}\left( K - {\overline{S}}^{(j)} \right)^{+}\overset{a.s.}{\underset{N \rightarrow \infty}{\rightarrow}}e^{- rT}\mathbb{E}^{\mathbb{Q}}\left\lbrack \left( K - \overline{S} \right)^{+} \right\rbrack = P_{0}\]
+
+The implementation of the Monte Carlo simulation involves simulating the underlying asset price
+at discrete observations. Solving the stochastic differential equation above, the discrete
+price of the asset can be expressed as:
+
+\(S_{t + 1} = S_{t}\exp\left\lbrack \left( r - q - \frac{\sigma^{2}}{2} \right)\Delta t + \sigma\sqrt{\Delta t}\ Z_{t + 1} \right\rbrack\),
+where \(Z_{t + 1} \sim \mathcal{N}(0,1)\)
+
+which is also expressed as a function of the initial asset price.
+
+\(S_{t_{i}} = S_{0}\exp\left\lbrack i\ *\left( r - q - \frac{\sigma^{2}}{2} \right)\Delta t + \sigma\sqrt{\Delta t}\ \sum_{k\  = 1}^{i}{Z_{k}\ } \right\rbrack\),
+where \(Z_{k} \sim \mathcal{N}(0,1)\)
+
+The simulation first draws \(m\) IID, standard normal random variables for each price path. The
+simulation computes and combines the drift and diffusion terms to produce the log-price
+increments, which the simulation sums cumulatively across each observation path. The simulation
+exponentiates the cumulative log-price increments and multiplies the results by the initial
+price to obtain the price evolution of the underlying asset. To extend this to multiple paths,
+the simulation generates a grid \((N\ paths\  \times \ m\ observations)\) of standard normal
+random variables and cumulatively sums across the dimension representing the observations per
+path.
+
+The simulation computes the arithmetic average by averaging across the observations and
+calculates the payoff per path. To obtain the Monte Carlo initial price estimate, the algorithm
+calculates the average payoff and discounts it back to the initial period. The baseline
+simulation parameters are listed in Table~\ref{tab:baseline-parameters}.
+
+\begin{table}[htbp]
+\centering
+\caption{Baseline parameters for the Monte Carlo simulation.}
+\label{tab:baseline-parameters}
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Symbol & Value & Description \\
+\midrule
+\(S_{0}\) & 100 & Initial asset price \\
+\(K\) & 95 & Option strike price \\
+\(r\) & 0.03 & Annual risk-free interest rate \\
+\(q\) & 0.02 & Annual continuous dividend yield \\
+\(\sigma\) & 0.25 & Annual asset volatility \\
+\(T\) & 0.5 & Time to maturity (years) \\
+\(m\) & 50 & Number of averaging periods \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The simulation uses 1,000 sample paths. Figure~\ref{fig:simulated-stock-paths} shows 10 of these
+paths, with the coloured lines representing various percentile bands from the simulated cohort.
+The Monte Carlo price estimate is \$1.82 with a standard error of \$0.11, meaning the 95\%
+confidence interval spans \(\lbrack\$ 1.60,\ \ \$ 2.04\rbrack\). The standard error calculation
+divides the standard deviation of the discounted payoffs divided by the square root of the
+number of paths \citep{oconnell-monte-carlo}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth,height=\textheight,keepaspectratio]{figures/simulated-stock-paths.png}
+\caption{Ten simulated stock price paths, with the median and 10th--90th percentile band from
+1,000 Monte Carlo paths used to price the arithmetic Asian put
+option.}\label{fig:simulated-stock-paths}
+\end{figure}
+
+\subsection{Parameter Sensitivity and European Put
+Comparison}\label{parameter-sensitivity-and-european-put-comparison}
+
+The objective of this section is to investigate the marginal influence of each parameter on the
+estimated initial price and standard error of the arithmetic Asian put and compare the results
+with those of a European put. The marginal influence is analyzed by varying each parameter
+across a range of values while holding all others fixed. The payoff and price of the European
+put option under an equivalent martingale measure are as follows.
+
+\(P_{T} = \left( K - S_{T} \right)^{+}\)
+\(P_{0} = e^{- rT}\mathbb{E}^{\mathbb{Q}}\left\lbrack \left( K - S_{T} \right)^{+} \right\rbrack\)
+
+Although the European put option has an analytical solution, the analysis uses Monte Carlo
+simulation to estimate its initial price. This allows a more consistent comparison of numerical
+results. As with the Asian put, the underlying asset follows geometric Brownian motion under
+the Black-Scholes model.
+
+\[S_{T} = S_{0}\exp\left\lbrack \left( r - q - \frac{\sigma^{2}}{2} \right)T + \sigma\sqrt{T}Z \right\rbrack,\quad Z \sim \mathcal{N}(0,1)\]
+
+Therefore, to simulate the terminal asset price, the algorithm only requires one draw from a
+standard normal distribution per price path. This is valid as the terminal price, expressed
+above, is a function of a single random variable. The derivation for the diffusion term in the
+terminal case is as follows.
+
+\[\sigma\sqrt{\Delta t}\sum_{k = 1}^{m}Z_{k}\overset{d}{=}\sigma\sqrt{T}Z,\quad Z \sim \mathcal{N}(0,1)\]
+
+Since the terminal price in this case is written as a function of a single random variable and
+the payoff only depends on the terminal price, the European option is considered path
+independent. As in Section 1.1, the Monte Carlo estimator approximates the time-zero price of
+the European put by averaging the discounted payoff of each path.
+
+\[{\widehat{P}}_{0} = \frac{e^{- rT}}{N}\sum_{j = 1}^{N}\left( K - S_{T}^{(j)} \right)^{+}\]
+
+\subsubsection{Initial Asset Price}\label{initial-asset-price}
+
+As shown in Figure~\ref{fig:initial-stock-price}, the time-zero price and standard error of both
+put options decrease nonlinearly as the initial asset price increases from \$70 to \$130. This
+is consistent with put option payoffs: as the initial asset price increases, both options move
+from in-the-money to at-the-money and then out-of-the-money, reducing the likelihood of
+arithmetic average prices and terminal prices finishing below the strike price. This causes a
+decline in the expected payoff and thus a lower time-zero option price.
+
+The Asian put is generally cheaper as averaging the stock prices reduces the variability of the
+term that determines its payoff compared with the European put's terminal stock price. This
+reduces the potential for large payoffs, which in turn reduces the expected payoff size across
+paths. However, once the option is sufficiently in-the-money or out-of-the-money, the time-zero
+prices are similar. The European put option retains more value as the option becomes
+out-of-the-money because the terminal price has greater variability than the arithmetic average
+and therefore more potential for downward price movements.
+
+The standard error of the European put is greater than that of the Asian put due to the
+increased variability of terminal price, which affects the standard deviation of the discounted
+payoffs. The standard errors are largest in the \$70-80 range as the likelihood of finishing in
+the money is most variable, resulting in greater standard deviation of the discounted payoffs.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth,height=\textheight,keepaspectratio]{figures/initial-stock-price.png}
+\caption{Asian and European put prices versus initial stock
+price.}\label{fig:initial-stock-price}
+\end{figure}
+
+\subsubsection{Strike Price}\label{strike-price}
+
+As shown in Figure~\ref{fig:strike-price}, there is a nonlinear increase in both the
+European and Asian time-zero put prices as the strike price rises, since there is a greater
+expected size of the payoffs across the simulated paths. As the strike increases sufficiently
+far from the initial price of the asset, the relationship becomes linear as most paths produce
+a positive payoff. The linear relationship happens because when most of the payoffs become
+positive, the price becomes a linear function of (\(K\)) with a slope equal to the discount
+factor.
+
+\[P_{0} = e^{- rT}\mathbb{E}^{\mathbb{Q}}\left\lbrack \left( K - {\overline{S}}_{T} \right)^{+} \right\rbrack \approx e^{- rT}\mathbb{E}^{\mathbb{Q}}\left\lbrack K - {\overline{S}}_{T} \right\rbrack = e^{- rT}\left( K - \mathbb{E}^{\mathbb{Q}}\left\lbrack {\overline{S}}_{T} \right\rbrack \right)\]
+
+A lower price is observed for the Asian put because the variability is reduced through the
+arithmetic average, as discussed in Section 1.2.1.
+
+Increasing standard errors are also observed as the discounted payoffs increase in magnitude
+with greater variability as the strike price rises and more payoffs finish positive. The
+standard errors reach a plateau once the strike price gets sufficiently high as the variance in
+the discounted payoffs becomes solely a function of the variance of the underlying asset price
+or arithmetic average. Smaller standard errors are observed for the Asian put because of
+variability that is reduced.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth,height=\textheight,keepaspectratio]{figures/strike-price.png}
+\caption{Asian and European put prices versus strike price.}\label{fig:strike-price}
+\end{figure}
+
+\subsubsection{Risk-Free Rate}\label{risk-free-rate}
+
+As Figure~\ref{fig:risk-free-rate} shows, both put prices decrease as the risk-free
+interest rate rises. A higher rate increases the risk-neutral drift, which raises simulated
+asset prices and reduces put payoffs. It also lowers the discount factor, further reducing the
+time-zero prices in both cases.
+
+The Asian puts retain a greater proportion of their value as the discount rate increases as
+averaging includes earlier asset prices which are less affected by the changing drift. As the
+risk-free rate rises, both the discount factor and the standard deviation of the undiscounted
+payoffs decrease, resulting in lower Monte Carlo standard errors for both puts.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth,height=\textheight,keepaspectratio]{figures/risk-free-rate.png}
+\caption{Asian and European put prices versus the annualized risk-free
+rate.}\label{fig:risk-free-rate}
+\end{figure}
+
+\subsubsection{Continuous Dividend Yield}\label{continuous-dividend-yield}
+
+As shown in Figure~\ref{fig:dividend-yield}, increasing the continuous dividend yield
+reduces the drift (\(r\  - \ q\)) leads to lower simulated assets prices and, therefore,
+greater put option prices. The impact of continuous divided yield is dampened for the Asian put
+option because of the averaging effects across the sample path.
+
+The standard error of the Monte Carlo estimate increases as the continuous dividend yield
+increases because a greater proportion of the payoffs finish positive. As more payoffs finish
+positive with larger magnitudes, the variance of their discounted payoff increase resulting in
+larger standard errors.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth,height=\textheight,keepaspectratio]{figures/dividend-yield.png}
+\caption{Asian and European put prices versus continuous dividend
+yield.}\label{fig:dividend-yield}
+\end{figure}
+
+\subsubsection{Annual Volatility}\label{annual-volatility}
+
+As annual volatility increases, it widens the distribution of simulated stock prices and lowers
+the median stock price under the Black--Scholes model. Both effects increase the prices of the
+Asian and European puts. Together these effects increase the proportion of prices below the
+strike price and therefore increase the expected put payoffs. Higher expected payoffs result in
+greater put prices.
+
+As the volatility approaches zero, asset prices follow the deterministic path
+\(S_{t} = S_{0}\exp\left( (r - q)t \right)\). Given the parameters are deterministic, this path
+remains above the strike price for all time steps. Both the terminal price and arithmetic
+average therefore exceed the strike, and both put prices approach zero. As the spread of prices
+increases with the volatility, the standard deviation of the discounted payoffs increases
+causing increases in the Monte Carlo standard error as observed in
+Figure~\ref{fig:annual-volatility}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth,height=\textheight,keepaspectratio]{figures/annual-volatility.png}
+\caption{Asian and European put prices versus annual volatility.}\label{fig:annual-volatility}
+\end{figure}
+
+\subsubsection{Option Maturity}\label{option-maturity}
+
+As shown in Figure~\ref{fig:maturity}, both put prices increase with maturity over
+the range of values. A longer maturity increases expected asset price and creates heavier
+discounting. It also permits greater spread of the prices, which results in greater potential
+for downward movements. The increase in expected payoffs is greater than the opposing effects,
+which manifests as larger put prices. Arithmetic averaging dampens exposure to the price
+fluctuations for Asian options, producing a smaller increase in its price. As maturity
+increases, the wider spread of asset prices increases the standard deviation of the discounted
+payoffs over the range examined, leading to larger Monte Carlo standard errors.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth,height=\textheight,keepaspectratio]{figures/maturity.png}
+\caption{Asian and European put prices versus time to maturity.}\label{fig:maturity}
+\end{figure}
+
+\subsubsection{Observation Periods (Time Steps)}\label{observation-periods-time-steps}
+
+The European put price estimate remains approximately unaffected as the number of observation
+periods increases, with fluctuations attributed to randomness in the Monte Carlo sampling. In
+contrast, the Asian put prices decrease because the number of observation dates affects the
+samples of prices in the arithmetic average. With a single observation at maturity, both
+options have the same theoretical price. As the number of observation periods increases, the
+Asian put price approaches an asymptote because the discrete arithmetic average converges.
+
+The Monte Carlo standard errors of the European put option price are mostly unaffected as the
+number of observation periods does not directly influence the standard deviation of the
+discounted payoffs. In contrast, as the number of observation periods decreases, the arithmetic
+average generally becomes more variable, leading to a greater standard deviation of the
+discounted payoffs since the arithmetic average price can have a greater spread.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\linewidth,height=\textheight,keepaspectratio]{figures/monitoring-dates.png}
+\caption{Asian and European put prices versus the number of monitoring
+dates.}\label{fig:monitoring-dates}
+\end{figure}
+
+\subsection{Effect of Discretization Error}\label{effect-of-discretization-error}
+
+To analyze the effect of discretization error, we compare the exact Monte Carlo simulation for
+the arithmetic Asian put price to ones derived using Euler schemes of varying granularity. The
+Euler approximation simulates geometric Brownian motion is using
+
+\[S_{t + h} \approx S_{t}\left( 1 + (r - q)h + \sigma\sqrt{h}Z \right)\]
+
+where \(h\) is some small substep and \(Z\) is a standard normal random variable. A smaller
+\(h\) gives a finer grid. For fair comparison, we simulate Brownian increments on the finest
+grid and sum groups to construct the coarser grids. This ensures that all schemes use the same
+underlying Brownian paths.
+
+The algorithm first simulates a three-dimensional array with dimensions of
+\(number\ of\ paths \times number\ of\ observation\ periods \times number\ of\ fine\ substeps\).
+It draws independent standard normal random variables and multiplies them by the square root of
+the finest substep length. The finest grid uses 16 substeps per observation period.
+
+For the exact solution, we sum over the fine increments to obtain one Brownian increment per
+observation period per path. We calculate the Asian put price from these Brownian paths as
+outlined in Section 1.1.
+
+For each Euler scheme, the algorithm groups and sums fine increments to reach the required
+number of substeps per observation. It then calculates the factor within the parentheses in the
+Euler formula above and takes the cumulative product of these factors to obtain the asset price
+path. It then selectively samples the prices at the original observation dates to calculate the
+discounted payoff. The average of the discounted payoffs is the Euler Asian put price estimate.
+
+We estimate the discretization bias as the mean paired difference between the sample paths of
+the Euler scheme payoffs and the exact payoffs.
+
+\[\widehat{Bias}(h) = \frac{1}{N}\sum_{i = 1}^{N}\left( P_{i}^{Euler}(h) - P_{i}^{exact} \right)\]
+
+where \(P_{i}^{Euler}(h)\) and \(P_{i}^{exact}\) are the discounted payoffs calculated using
+the same Brownian path \(i\). A positive bias indicates that the Asian put price derived by the
+Euler scheme is greater than that of the exact simulation.
+
+The exact simulation price estimate is \(\$ 1.7783 \pm \$ 0.1175\).
+Table~\ref{tab:euler-pricing} reports the Euler price estimates and bias estimates, each
+with one Monte Carlo standard error.
+
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3633}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3184}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.3183}}@{}}
+\caption{Comparison of price estimates and biases for Euler schemes with varying
+granularity.}\label{tab:euler-pricing}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Substeps per observation period
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Euler price \(\pm\) SE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Discretization bias\(\  \pm\) SE
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Substeps per observation period
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Euler price \(\pm\) SE
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Discretization bias\(\  \pm\) SE
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+2 & \(\$ 1.7802\  \pm \ \$ 0.1178\) & \(\$ 0.001941\  \pm \ \$ 0.001972\) \\
+4 & \(\$ 1.7810\  \pm \ \$ 0.1177\) & \(\$ 0.002700\  \pm \ \$ 0.001480\) \\
+8 & \(\$ 1.7783\  \pm \ \$ 0.1175\) & \(\$ 0.000061\  \pm \ \$ 0.001003\) \\
+16 & \(\$ 1.7781\  \pm \ \$ 0.1175\) & \(- \ \$ 0.000245\  \pm \ \$ 0.000700\) \\
+\end{longtable}
+
+In Table~\ref{tab:euler-pricing}, the estimated bias for each Euler scheme lies within two
+Monte Carlo standard errors of zero. This implies the experiment cannot reliably rank the grids
+by bias. Increasing the number of substeps per observation period from 2 to 16 requires eight
+times as many Euler updates per path, and the absolute bias estimate decreases by about 87\%.
+The results in Table~\ref{tab:euler-pricing} are also inconsistent in trend, as the
+estimate changes sign and increases in magnitude when using 16 substeps compared to 8. Although
+the standard error in the discretization bias is monotonically decreasing as the number of
+substeps increases. The exact simulation at the observation dates avoids Euler discretization
+error in this model.
+
+\section{Geometric Asian Option}\label{section-2.-geometric-asian-option}
+
+This section derives the closed-form analytical price of an Asian option written on the
+geometric average and compares it with the Monte Carlo price estimate
+\citep{riskhub-geometric-asian}.
+
+Taking the logarithm of the geometric average results in the arithmetic average in logarithmic
+space. This reduces the expression to a deterministic term and a weighted sum of independent
+standard normal random variables.
+
+\[\log\left( {\overline{S}}_{G} \right) = \frac{1}{m}\sum_{i = 1}^{m}{\log\left( S_{t_{i}} \right)}\]
+
+\[\log\left( {\overline{S}}_{G} \right) = \log\left( S_{0} \right) + \frac{m + 1}{2}\left( r - q - \frac{\sigma^{2}}{2} \right)\Delta t + \frac{\sigma\sqrt{\Delta t}}{m}\sum_{i = 1}^{m}(m - i + 1)Z_{i}\]
+
+The shock \(Z_{i}\) appears in each log price from \(t_{i}\) to \(t_{m}\), giving it a weight
+of \((m - i + 1)\). Since the \(Z_{i}\) are standard normal random variables, the weighted sum
+is normally distributed with mean zero. The calculation of the variance of the stochastic term
+is as follows:
+
+\[{Var}\left( \log\left( {\overline{S}}_{G} \right) \right) = \frac{\sigma^{2}\Delta t}{m^{2}}\sum_{i = 1}^{m}(m - i + 1)^{2} = \sigma^{2}\Delta t\frac{(m + 1)(2m + 1)}{6m}\]
+
+Therefore, the geometric average follows a lognormal distribution and takes the following
+expression in terms of a single standard normal random variable.
+
+\[{\overline{S}}_{G} = \exp(A + BZ),\quad\quad Z \sim \mathcal{N}(0,1)\]
+
+\[A = \log\left( S_{0} \right) + \frac{m + 1}{2}\left( r - q - \frac{\sigma^{2}}{2} \right)\Delta t,B = \sigma\sqrt{\Delta t}\sqrt{\frac{(m + 1)(2m + 1)}{6m}}\]
+
+As in Section 1.1, the price of the geometric Asian put option equals the discounted
+expectation of the payoff at maturity.
+
+\[P_{0} = e^{- rT}\mathbb{E}^{\mathbb{Q}}\left\lbrack \left( K - \exp(A + BZ) \right)^{+} \right\rbrack\]
+
+The option only produces a positive payoff when the geometric average is less than the strike
+price, which leads to the following inequality for a positive payoff.
+
+\[Z < \frac{\log(K) - A}{B} = d\]
+
+The upper bound yields the following integral expression for the option price, where
+\(\phi(z)\) is the probability density function of the standard normal random variable.
+
+\[P_{0} = e^{- rT}\left\lbrack K\int_{- \infty}^{d}\phi(z)\, dz - e^{A}\int_{- \infty}^{d}e^{Bz}\phi(z)\, dz \right\rbrack\]
+
+The first integral is the cumulative distribution function of a standard normal random variable
+evaluated at \(d\). The second integral can also be expressed in terms of the standard normal
+cumulative distribution function through the following expression:
+
+\[e^{Bz}\phi(z) = \frac{1}{\sqrt{2\pi}}\exp\left( - \frac{(z - B)^{2}}{2} + \frac{B^{2}}{2} \right) = e^{B^{2}/2}\phi(z - B)\]
+
+This results in
+
+\[\int_{- \infty}^{d}e^{Bz}\phi(z)\, dz = e^{B^{2}/2}\Phi(d - B)\]
+
+Substitution of the integral expression results in the analytical price of a geometric Asian
+put option:
+
+\[P_{0} = e^{- rT}\left\lbrack K\Phi(d) - e^{A + B^{2}/2}\Phi(d - B) \right\rbrack\]
+
+where \(\Phi( \bullet )\) is the standard normal cumulative distribution function.
+
+Using the parameters outlined in Section 1.1, the Monte Carlo simulation of the geometric Asian
+put yields a time-zero price estimate of \(\$ 2.0194\  \pm \ \$ 0.1250\ (SE)\). Under the same
+conditions, the analytical price is \(\$ 1.9825\), which falls within the 95\% confidence
+interval of the Monte Carlo estimate \((\$ 1.7744,\ \$ 2.2644)\). This agreement highlights the
+utility of Monte Carlo simulation to price options when closed-form analytical solutions cannot
+be derived.
+
+\section{Methods to Estimate the Greeks}\label{section-3.-methods-to-estimate-the-greeks}
+
+The Greeks - delta, vega, and gamma -- describe the sensitivity of option price, \(P_{0},\ \)
+to changes in the initial asset price \(S_{0}\) and volatility \(\sigma\). Delta measures the
+sensitivity to the underlying asset price, vega measures sensitivity to volatility, and gamma
+measures how delta changes with initial asset price.
+
+\[\Delta = \frac{\partial P_{0}}{\partial S_{0}},\quad\nu = \frac{\partial P_{0}}{\partial\sigma},\quad\Gamma = \frac{\partial^{2}P_{0}}{\partial S_{0}^{2}}\]
+
+\subsection{Finite Difference Methods}\label{finite-difference-methods}
+
+Finite differences use the Taylor expansion to approximate derivatives by evaluating the
+function at parameter values \citep{haugh-greeks-2017}. Forward and
+backward differences use offsets, \(h\), on one side of the parameter value, while central
+differencing uses offsets on both sides. This section uses central differencing to approximate
+the first and second derivatives. For a sufficiently smooth price function, both approximations
+have truncation bias that is second order with respect to the offset value
+(\(O\left( h^{2} \right)\)).
+
+The option price is first estimated by Monte Carlo simulation at each of the parameter offsets
+-- including the exact parameter value for the second derivative approximation. The central
+difference formulas are then applied to the resulting price estimates. Let \(h_{S}\),
+\(h_{\sigma}\) denote the offsets for the initial underlying price and volatility,
+respectively. The functions for finite difference approximations of the Greeks are as follows:
+
+\[{\widehat{\Delta}}_{FD} = \frac{{\widehat{P}}_{0}\left( S_{0} + h_{S},\sigma \right) - {\widehat{P}}_{0}\left( S_{0} - h_{S},\sigma \right)}{2h_{S}}\]
+
+\[{\widehat{\nu}}_{FD} = \frac{{\widehat{P}}_{0}\left( S_{0},\sigma + h_{\sigma} \right) - {\widehat{P}}_{0}\left( S_{0},\sigma - h_{\sigma} \right)}{2h_{\sigma}}\]
+
+\[{\widehat{\Gamma}}_{FD} = \frac{{\widehat{P}}_{0}\left( S_{0} + h_{S},\sigma \right) - 2{\widehat{P}}_{0}\left( S_{0},\sigma \right) + {\widehat{P}}_{0}\left( S_{0} - h_{S},\sigma \right)}{h_{S}^{2}}\]
+
+The same formulas can be applied to the discounted payoffs for each Monte Carlo sample path.
+The sample variance of the paths, divided by the number of paths, estimate the variance of each
+finite difference estimator.
+
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2499}}
+  >{\centering\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2499}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2501}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2501}}@{}}
+\caption{Central finite-difference estimates}\label{tab:finite-difference-greeks}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Greek
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimate Value
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimated Variance
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Theoretical Bias
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Greek
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimate Value
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimated Variance
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Theoretical Bias
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Delta (\$/\$) & \(- 0.2701\)~ & \(0.000155\) & \(O\left( h^{2} \right),\quad h = 1.0\) \\
+Vega (\$/vol.~point) & \(0.1317\)~ & \(0.000045\) & \(O\left( h^{2} \right),\quad h = 0.01\) \\
+Gamma (\$/\$²) & \(0.0310\)~ & \(0.000018\) & \(O\left( h^{2} \right),\quad h = 1.0\) \\
+\end{longtable}
+
+\subsection{Pathwise Estimators}\label{pathwise-estimators}
+
+Pathwise estimators differentiate the payoff along each simulated path and then average the
+resulting derivatives \citep{haugh-greeks-2017,quantmemo-greeks}. Under geometric Brownian motion, the
+derivatives of the payoff (\(Y\)) with respect to the initial price and volatility are
+
+\[\frac{\partial Y}{\partial S_{0}} = - 1_{\left\{ \overline{S} < K \right\}}\frac{\overline{S}}{S_{0}},\quad\frac{\partial Y}{\partial\sigma} = - 1_{\left\{ \overline{S} < K \right\}}\frac{1}{m}\sum_{j = 1}^{m}S_{j}\left( - \sigma t_{j} + \sqrt{\Delta t}\sum_{i = 1}^{j}Z_{i} \right)\]
+
+respectively. The Monte Carlo pathwise estimators are given by:
+
+\[{\widehat{\Delta}}_{PW} = - \frac{e^{- rT}}{N}\sum_{i = 1}^{N}1_{\left\{ {\overline{S}}^{(i)} < K \right\}}\frac{{\overline{S}}^{(i)}}{S_{0}}\]
+
+\[{\widehat{\nu}}_{PW} = - \frac{e^{- rT}}{Nm}\sum_{k = 1}^{N}1_{\left\{ {\overline{S}}^{(k)} < K \right\}}\sum_{j = 1}^{m}S_{j}^{(k)}\left( - \sigma t_{j} + \sqrt{\Delta t}\sum_{i = 1}^{j}Z_{i}^{(k)} \right)\]
+
+The pathwise delta jumps at \(\overline{S} = K\). Its derivative with respect to the initial
+stock price is undefined at the strike and zero everywhere else. Averaging these derivatives
+misses change in delta from paths that cross the strike as the initial asset price varies. This
+pathwise method can therefore estimate delta and vega, but does not give a valid gamma
+estimator.
+
+The pathwise Monte Carlo estimators of delta and vega are unbiased as the first derivative is
+evaluated directly inside the expectation. Therefore, taking the expected value of the Monte
+Carlo estimator returns the Greek. The variances are estimated from the sample variances of the
+discounted Monte Carlo samples, divided by the number of samples.
+
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.2502}}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.2502}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.2503}}@{}}
+\caption{Pathwise estimates}\label{tab:pathwise-greeks}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Greek
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimate Value
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimated Variance
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Greek
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimate Value
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimated Variance
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Delta (\$/\$) & \(- 0.3081\)~\$/\$ & \(0.000178\) \\
+Vega (\$/vol.~point) & \(0.1426\)~\$/vol.~point & \(0.000045\) \\
+\end{longtable}
+
+\subsection{Likelihood Ratio Estimators}\label{likelihood-ratio-estimators}
+
+The likelihood ratio estimators express the Asian put price as an integral over the underlying
+prices and differentiate their joint distribution
+\citep{haugh-greeks-2017,quantmemo-greeks}. For a parameter \(\theta\), let
+\(f_{\theta}\left( \mathbf{s} \right)\) be the joint density under \(\mathbb{Q}\) and
+\(Y\left( \mathbf{s} \right)\) the payoff \(\left( K - \overline{s} \right)^{+}\). Using the
+identity \(\partial_{\theta}f_{\theta} = f_{\theta}\,\partial_{\theta}{\log f}_{\theta}\)
+\citep{ad-log-derivative-2017} the derivative of the initial price
+with respect to the parameter becomes:
+
+\[\frac{\partial P_{0}}{\partial\theta} = e^{- rT}\int_{}^{}Y\left( \mathbf{s} \right)\frac{\partial f_{\theta}\left( \mathbf{s} \right)}{\partial\theta}\, d\mathbf{s} = e^{- rT}\mathbb{E}^{\mathbb{Q}}\left\lbrack Y\left( \mathbf{S} \right)\frac{\partial{\log f}_{\theta}\left( \mathbf{S} \right)}{\partial\theta} \right\rbrack\]
+
+The expectation is then estimated using Monte Carlo simulation. The term
+\(\frac{\partial{\log f}_{\theta}\left( \mathbf{S} \right)}{\partial\theta}\) is referred to as
+the score function.
+
+The Asian put payoff depends on the monitored path. The Markov property of the geometric
+Brownian motion allows the joint density of that path to be written as a product of conditional
+probabilities between steps.
+
+\[f_{\theta}\left( s_{t_{i + 1}} \mid s_{t_{i}} \right) = \frac{1}{s_{t_{i + 1}}\sigma\sqrt{t_{i + 1} - t_{i}}}\phi\left( \frac{\log\left( s_{t_{i + 1}} \right) - \log\left( s_{t_{i}} \right) - \left( r - q - \frac{1}{2}\sigma^{2} \right)\left( t_{i + 1} - t_{i} \right)}{\sigma\sqrt{t_{i + 1} - t_{i}}} \right)\]
+
+\[f_{\theta}\left( \mathbf{s} \right) = \prod_{i = 0}^{m - 1}f_{\theta}\left( s_{t_{i + 1}} \mid s_{t_{i}} \right) = f_{\theta}\left( s_{t_{1}} \mid S_{0} \right)f_{\theta}\left( s_{t_{2}} \mid s_{t_{1}} \right)\cdots f_{\theta}\left( s_{t_{m}} \mid s_{t_{m - 1}} \right)\]
+
+Here, \(\phi\) is the density function of the standard normal random variable. For delta, only
+the first term in the joint density depends on the initial price of the asset, so the score
+function is only non-zero there.
+
+\[\frac{\partial{\log f}_{\theta}\left( \mathbf{s} \right)}{\partial S_{0}} = \frac{z_{1}}{S_{0}\sigma\sqrt{\Delta t}}\]
+
+For vega, every transition depends on the volatility, so the score function is the sum of the
+individual contributions.
+
+\[\frac{\partial{\log f}_{\theta}\left( \mathbf{s} \right)}{\partial\sigma} = \sum_{j = 1}^{m}\left( \frac{z_{j}^{2} - 1}{\sigma} - z_{j}\sqrt{\Delta t} \right)\]
+
+For gamma, differentiating the joint probability density twice yields the following expression:
+
+\[\frac{\partial^{2}f}{\partial S_{0}^{2}} = \frac{\partial f}{\partial S_{0}}\frac{\partial\log f}{\partial S_{0}} + f\frac{\partial^{2}\log f}{\partial S_{0}^{2}} = f\left\lbrack \left( \frac{\partial\log f}{\partial S_{0}} \right)^{2} + \frac{\partial^{2}\log f}{\partial S_{0}^{2}} \right\rbrack\]
+
+Substituting the score function for delta into the expression give the score function for
+gamma:
+
+\[\left( \frac{\partial\log f}{\partial S_{0}} \right)^{2} + \frac{\partial^{2}\log f}{\partial S_{0}^{2}} = \frac{z_{1}^{2} - 1}{S_{0}^{2}\sigma^{2}\Delta t} - \frac{z_{1}}{S_{0}^{2}\sigma\sqrt{\Delta t}}\]
+
+Under the Black-Scholes model, \(z_{j}\) has a standard normal distribution and satisfies:
+
+\[z_{j} = \frac{\log\left( S_{t_{j}}/S_{t_{j - 1}} \right) - \left( r - q - \frac{1}{2}\sigma^{2} \right)\Delta t}{\sigma\sqrt{\Delta t}}\]
+
+Much like the pathwise estimators, the likelihood ratio estimators are unbiased since the
+derivative of the joint density is analytically evaluated. Each estimate averages the
+discounted payoff times its corresponding score function. The variance of each estimate is
+calculated from the variance of the Monte Carlo samples.
+
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.2502}}
+  >{\centering\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.2502}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 4\tabcolsep) * \real{0.2503}}@{}}
+\caption{Likelihood-ratio estimates}\label{tab:likelihood-ratio-greeks}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Greek
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimate Value
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimated Variance
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Greek
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimate Value
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Estimated Variance
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Delta (\$/\$) & \(- 0.2803\) & \(0.003214\) \\
+Vega (\$/vol.~point) & \(0.0918\)~ & \(0.001970\) \\
+Gamma (\$/\$²) & \(0.0362\)~ & \(0.001414\) \\
+\end{longtable}
+
+\subsection{Comparison of Greek Estimators}\label{comparison-of-greek-estimators}
+
+For the baseline parameters, the finite difference and pathwise estimators have similar
+estimates for the values and variances of delta and vega. The pathwise method offers comparable
+precision and avoids bias corresponding to the finite-difference truncation. In all three
+estimates of the Greeks, the likelihood-ratio method had the greatest estimated variance.
+
+For gamma, the likelihood-ratio and finite difference estimators provide a similar point
+estimate, but the variance is significantly higher for the likelihood-ratio estimators. The
+likelihood-ratio estimate of gamma is, however, unbiased and therefore avoids the truncation
+bias, much like the pathwise estimate for delta and vega.
+
+\section{Control Variates to Improve Simulated
+Estimates}\label{section-4.-control-variates-to-improve-simulated-estimates}
+
+The geometric Asian put payoff and its known analytical price are used as a control variate to
+price the arithmetic Asian put \citep{haugh-variance-2017}. This
+reduces the Monte Carlo standard error without increasing the number of simulated paths.
+
+\subsection{Implementation}\label{implementation}
+
+Let \(X\) and \(Y\) denote the discounted payoffs of the geometric and arithmetic average Asian
+puts, respectively. The control variate estimator for \(Y\),
+\({\widehat{Z}}_{CV} = \overline{Y} - {\widehat{b}}^{\,*}\left( \overline{X} - \mathbb{E}\lbrack X\rbrack \right.\ )\)
+has variance equal to \(Y\), and that is minimized when
+\(b^{*} = \frac{{Cov}(Y,X)}{{Var}(X)}\).
+
+The value of the optimal coefficient is obtained by conducting a pilot run of the samples and
+calculating the discounted payoff of both the geometric and arithmetic Asian puts. This value
+is saved for the main run computation.
+
+In the main run, a fresh set of Black-Scholes price evolutions are used for both arithmetic and
+geometric average calculations. The expected value of the geometric average Asian put price is
+computed using the analytical solution derived in Section 2. Monte Carlo approximation is used
+to compute the expected value of the control variate estimators as well as the expected value
+of the standard arithmetic average put price, as outlined in Section 1.1.
+
+Table~\ref{tab:control-variate-estimates} outlines the results of using both estimator approaches with
+the same underlying price evolution. The standard error of the Control Variate estimator is
+\textasciitilde33x lower than that of the Monte Carlo estimator. This results in confidence
+bands that are much tighter around the estimate.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2499}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2499}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2501}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2501}}@{}}
+\caption{Comparison of control variate and Monte Carlo estimators of arithmetic Asian put
+price.}\label{tab:control-variate-estimates}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Estimator
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Arithmetic Avg. Asian Put Price Estimate (\$)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Standard Error (\$)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+95\% Confidence Interval (\$)
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Estimator
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Arithmetic Avg. Asian Put Price Estimate (\$)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Standard Error (\$)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+95\% Confidence Interval (\$)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Monte Carlo & \(\$ 1.6246\) & \(\$ 0.1077\) & \(\$ 1.4134\  - \ 1.8357\) \\
+Control Variate & \(\$ 1.8945\) & \(\$ 0.0033\) & \(\$ 1.8880\  - \ 1.9010\) \\
+\end{longtable}
+
+Table~\ref{tab:control-variate-correlation} demonstrates the high correlation between the discounted
+payoffs of the arithmetic and geometric Asian put payoffs. A strong correlation is expected
+given both are average calculations of the same underlying price evolution. Given the property
+of averages, we would expect that the geometric average is always less than or equal to the
+arithmetic average. This explains the imperfect correlation between both estimates for a given
+sample.
+
+The variance reduction ratio (VRR) demonstrates the magnitude by which the variance of the
+estimate is reduced when using the control variate approach. This value also allows us to
+compute the number of samples that would have otherwise been required to achieve a similar
+variance using the vanilla Monte Carlo estimate. From the results below, a VRR of 1,061 implies
+that Monte Carlo simulation would need \textasciitilde1.06 million paths to match the precision
+of the 1,000 control-variate paths based on the observed variances.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 2\tabcolsep) * \real{0.5000}}@{}}
+\caption{Sample correlation between discounted payoffs of arithmetic and geometric Asian puts,
+and variance reduction ratio comparing estimator approaches.}\label{tab:control-variate-correlation}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Sample Correlation
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Variance Reduction Ratio
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Sample Correlation
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Variance Reduction Ratio
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\(0.9995\) & \(1061.47\) \\
+\end{longtable}
+
+\subsection{Computational Efficiency}\label{computational-efficiency}
+
+Although the variance is significantly lower in the control variate case, the computation time
+is significantly greater. A significant portion of this computation time is allocated to
+calculating the optimal \(b^{*}\) coefficient. However, when comparing the efficiency between
+both estimates -- as computed as the product of computation time and variance - the control
+variate has a significantly lower value. Therefore, the control variate estimate offers a more
+efficient method for obtaining the estimate of the option price.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2499}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2499}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2501}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 6\tabcolsep) * \real{0.2501}}@{}}
+\caption{Comparison of computational efficiency of estimator approaches.}\label{tab:efficiency}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Estimator
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Computation Time (\(\mu s\))
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Variance (\(\$^{2}\))
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Efficiency (\(\mu s*\$^{2}\))
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Estimator
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Computation Time (\(\mu s\))
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Variance (\(\$^{2}\))
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Efficiency (\(\mu s*\$^{2}\))
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Monte Carlo & \(25\  \pm \ 0.765\) & \(11.5993\) & \(289.9825\  \pm \ 8.8745\) \\
+Control Variate & \(1166\  \pm \ 30.01\)* & \(0.0109\) & \(12.6977\  \pm \ 0.3271\) \\
+\end{longtable}
+
+*Including the calculation of the optimal coefficient from the pilot run.
+
+\subsection{Variance Reduction \& Sensitivity to
+Volatility}\label{variance-reduction-sensitivity-to-volatility}
+
+The variance reduction ratio (VRR) can also be derived from the optimal coefficient
+representation of the variance of the control variate.
+
+\[{Var}\left( {\widehat{Z}}_{CV} \right) = {Var}(Y) - \frac{{{Cov}(X,Y)}^{2}}{{Var}(X)} = {Var}(Y)\left( 1 - \rho_{XY}^{2} \right.\ )\]
+
+\[VRR = \frac{{Var}(Y)}{{Var}\left( {\widehat{Z}}_{CV} \right)} = \frac{1}{1 - \rho_{XY}^{2}}\]
+
+As the correlation between the samples of the discounted arithmetic and geometric Asian put
+payoffs approaches one, the VRR increases.
+
+In a sweep of annual volatility conditions, the correlation decreases as volatility increases.
+Larger swings in underlying asset prices within a path can widen the gap between its arithmetic
+and geometric averages. As the correlation decreases, the geometric payoff becomes a worse
+predictor of the arithmetic payoff, and the VRR falls.
+
+The control variate price estimate increases with volatility, consistent with the arithmetic
+Asian put results in Section 1.2.5. Larger downside moves can increase the put payoff, while
+the payoff remains zero whenever the average is above the strike. The estimated coefficient
+also decreases across the sweep due to an increase in the variance of the discounted arithmetic
+payoff. This changes the size of the adjustment for an individual simulation.
+
+\begin{longtable}[]{@{}
+  >{\centering\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2029}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2121}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2077}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.2037}}
+  >{\raggedright\arraybackslash}p{(\linewidth - 8\tabcolsep) * \real{0.1736}}@{}}
+\caption{Effect of annual volatility on the control-variate price estimate, standard error,
+payoff correlation, and variance reduction ratio (VRR) for the arithmetic Asian
+put.}\label{tab:volatility-sweep}\tabularnewline
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Annual Volatility
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Correlation (\(\rho_{XY})\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+VRR
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+CV Price Estimate (\$)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+CV Standard Error (\$)
+\end{minipage} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\centering
+Annual Volatility
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+Correlation (\(\rho_{XY})\)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+VRR
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+CV Price Estimate (\$)
+\end{minipage} & \begin{minipage}[b]{\linewidth}\centering
+CV Standard Error (\$)
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\(10\)\% & \(0.999784\) & \(2,314.80\) & \(0.1785\) & \(0.000047\) \\
+\(20\%\) & \(0.999660\) & \(1,470.50\) & \(1.2260\) & \(0.000222\) \\
+\(30\%\) & \(0.999412\) & \(851.13\) & \(2.5962\) & \(0.000509\) \\
+\(40\%\) & \(0.999068\) & \(536.84\) & \(4.0630\) & \(0.000904\) \\
+\(50\%\) & \(0.998636\) & \(366.77\) & \(5.5675\) & \(0.001394\) \\
+\end{longtable}
+
+\section*{Conclusion}\label{conclusion}
+\addcontentsline{toc}{section}{Conclusion}
+
+Across most parameter settings, the arithmetic Asian put had a lower estimated price and a
+smaller Monte Carlo standard error than the European put. The price estimates were closest at
+short maturities, at low volatility, and with few observation dates. The price gap widened as
+maturity, volatility, or the number of observation dates increased. The sensitivity of the
+option to the strike price and initial asset price was greatest when both held a similar value.
+In the Euler experiment, finer grids required more asset price updates, but all bias estimates
+were within two standard errors of zero. For the geometric Asian put, the analytical price fell
+within the Monte Carlo confidence interval, providing a benchmark for the simulation.
+
+For delta and vega, the finite-difference and pathwise estimators had comparable precision. The
+pathwise estimators are preferred as they avoid truncation bias. The likelihood-ratio
+estimators were unbiased but had the highest estimated variance for all three Greeks. For
+gamma, the undefined derivative of the indicator function at the payoff prevented the
+application of the pathwise method. In this case, the finite differences gave a more precise
+gamma estimate than the likelihood-ratio method.
+
+Using the geometric Asian put as a control variate reduced the estimated variance of the
+arithmetic Asian put price by a factor of about 1,061. The variance reduction outweighed the
+additional computation time, including the initial run used to estimate \(b^{*}\). When testing
+different levels of volatility of the underlying asset, the arithmetic Asian put price rose,
+while the correlation between the arithmetic and geometric payoffs fell. The lower correlation
+reduces the variance reduction ratio which is consistent with the relationship between the two.
+
+\section*{AI Disclosure}\label{ai-disclosure}
+\addcontentsline{toc}{section}{AI Disclosure }
+
+ChatGPT's GPT-6.2 Sol was used to support the editing of this report, specifically to correct
+tone, grammar, and general flow. GPT-6.2 Sol was also used to support code review prior to
+final submission to ensure approaches were implemented as intended. All work was reviewed by
+author before final submission. Author takes full responsibility for all AI-assisted content
+included in the final submission.
+
+\bibliographystyle{unsrtnat}
+\begingroup
+\raggedright
+\bibliography{references}
+\endgroup
+
+\end{document}
